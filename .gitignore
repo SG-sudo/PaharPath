@@ -7,6 +7,11 @@ dist-ssr/
 .env
 .env.local
 .env.*.local
+.env*
+!.env.example
+
+# Vercel local project config
+.vercel
 
 # Logs & editor files
 *.log
