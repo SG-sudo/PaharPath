@@ -20,12 +20,24 @@ export default function FaqsAndFooter({ onOpenBooking, onSelectCategory }) {
   const [submittingSub, setSubmittingSub] = useState(false);
   const [subMessage, setSubMessage] = useState('');
   const [subError, setSubError] = useState('');
+  const [honeypot, setHoneypot] = useState('');
 
   const handleSubscribe = async (e) => {
     e.preventDefault();
+    if (honeypot.trim().length > 0) return;
+
     const cleaned = email.trim().toLowerCase();
-    if (!cleaned || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleaned)) {
+    if (
+      !cleaned ||
+      cleaned.length > 254 ||
+      !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleaned)
+    ) {
       setSubError('Please enter a valid email address.');
+      return;
+    }
+
+    if (import.meta.env.PROD && (!isSupabaseConfigured || !supabase)) {
+      setSubError('Newsletter service is temporarily unavailable.');
       return;
     }
 
@@ -252,9 +264,21 @@ export default function FaqsAndFooter({ onOpenBooking, onSelectCategory }) {
               ) : (
                 <div className="space-y-2">
                   <form onSubmit={handleSubscribe} className="flex gap-2">
+                    <div className="sr-only" aria-hidden="true">
+                      <label htmlFor="pp-newsletter-site">Leave blank</label>
+                      <input
+                        id="pp-newsletter-site"
+                        type="text"
+                        tabIndex={-1}
+                        autoComplete="off"
+                        value={honeypot}
+                        onChange={(e) => setHoneypot(e.target.value)}
+                      />
+                    </div>
                     <input
                       type="email"
                       required
+                      maxLength={254}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="your@email.com"

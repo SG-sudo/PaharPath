@@ -30,11 +30,22 @@ export default function App() {
   const [bookingTierNote, setBookingTierNote] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  // Persisted Bookings
+  // Persisted local inquiry summaries (strictly validated, capped at 25, omits raw email)
   const [bookings, setBookings] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? JSON.parse(raw) : [];
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(
+          (item) =>
+            item &&
+            typeof item === 'object' &&
+            typeof item.refId === 'string' &&
+            typeof item.packageTitle === 'string'
+        )
+        .slice(0, 25);
     } catch {
       return [];
     }
@@ -42,7 +53,7 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(bookings));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(bookings.slice(0, 25)));
     } catch {
       // ignore storage errors
     }

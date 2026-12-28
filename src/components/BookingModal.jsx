@@ -50,6 +50,7 @@ export default function BookingModal({
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState('');
   const [couponMsg, setCouponMsg] = useState('');
+  const [honeypot, setHoneypot] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmedRef, setConfirmedRef] = useState(null);
@@ -126,50 +127,90 @@ export default function BookingModal({
     }
   };
 
+  const generateInquiryRef = () => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const bytes = new Uint8Array(8);
+    if (window.crypto?.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i += 1) {
+        bytes[i] = Math.floor(Math.random() * 256);
+      }
+    }
+    const suffix = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+    return `PP-${new Date().getFullYear()}-${suffix}`;
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (step === 1) {
+      const today = new Date().toISOString().split('T')[0];
+      if (!travelDate || travelDate < today) {
+        setErrorMsg('Please select a valid upcoming travel date.');
+        return;
+      }
       setErrorMsg('');
       setStep(2);
       return;
     }
 
-    if (!fullName.trim() || !phone.trim() || phone.replace(/\D/g, '').length < 10) {
-      setErrorMsg('Please enter your full name and a valid 10-digit Indian mobile number.');
+    // Silently ignore obvious automated spam bots filling hidden honeypot field
+    if (honeypot.trim().length > 0) {
       return;
     }
 
-    if (email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (
+      !fullName.trim() ||
+      fullName.trim().length > 120 ||
+      phoneDigits.length < 10 ||
+      phoneDigits.length > 15 ||
+      phone.trim().length > 25
+    ) {
+      setErrorMsg('Please enter your full name and a valid 10–15 digit mobile number.');
+      return;
+    }
+
+    const cleanedEmail = email.trim().toLowerCase();
+    if (
+      cleanedEmail &&
+      (cleanedEmail.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanedEmail))
+    ) {
       setErrorMsg('Please enter a valid email address or leave it blank.');
+      return;
+    }
+
+    if (import.meta.env.PROD && (!isSupabaseConfigured || !supabase)) {
+      setErrorMsg('Inquiry service is temporarily unavailable. Please call +91 98320 00123.');
       return;
     }
 
     setErrorMsg('');
     setSubmitting(true);
-    const refId = `PP-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    const refId = generateInquiryRef();
 
     try {
       if (isSupabaseConfigured && supabase) {
         const { error } = await supabase.from('tour_inquiries').insert({
           inquiry_ref: refId,
-          package_id: activePackage.id,
-          package_title: activePackage.title,
+          package_id: String(activePackage.id).slice(0, 120),
+          package_title: String(activePackage.title).slice(0, 200),
           is_custom_route: Boolean(activePackage.isCustom),
-          destinations: activePackage.destinations || [],
-          duration: activePackage.duration,
+          destinations: (activePackage.destinations || []).slice(0, 10),
+          duration: String(activePackage.duration).slice(0, 60),
           travel_date: travelDate,
-          pickup_point: pickup,
+          pickup_point: String(pickup).slice(0, 120),
           adults,
           children,
-          vehicle_type: vehicle.name,
+          vehicle_type: String(vehicle.name).slice(0, 100),
           addon_toy_train: addonToyTrain,
           addon_extra_safari: addonSafari,
-          traveler_name: fullName.trim(),
-          departure_city: city.trim() || null,
-          phone: phone.trim(),
-          email: email.trim() || null,
-          special_requests: notes.trim() || null,
-          promo_code: appliedCoupon || null,
+          traveler_name: fullName.trim().slice(0, 120),
+          departure_city: city.trim().slice(0, 100) || null,
+          phone: phone.trim().slice(0, 25),
+          email: cleanedEmail || null,
+          special_requests: notes.trim().slice(0, 1500) || null,
+          promo_code: appliedCoupon ? appliedCoupon.slice(0, 32) : null,
           discount_amount: pricing.discount,
           gst_amount: pricing.gst,
           total_estimate: pricing.grandTotal,
@@ -197,10 +238,9 @@ export default function BookingModal({
           children > 0 ? `, ${children} Child` : ''
         }`,
         vehicle: vehicle.name,
-        travelerName: fullName.trim(),
-        city: city.trim() || 'India',
-        phone: phone.trim(),
-        email: email.trim(),
+        travelerName: fullName.trim().slice(0, 120),
+        city: city.trim().slice(0, 100) || 'India',
+        phone: phone.trim().slice(0, 25),
         grandTotal: pricing.grandTotal,
         status: 'Inquiry Sent',
         image: activePackage.image,
@@ -493,6 +533,18 @@ export default function BookingModal({
                 </div>
               ) : (
                 <div className="space-y-4">
+                  {/* Invisible spam honeypot */}
+                  <div className="sr-only" aria-hidden="true">
+                    <label htmlFor="pp-company-website">Leave this field empty</label>
+                    <input
+                      id="pp-company-website"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={honeypot}
+                      onChange={(e) => setHoneypot(e.target.value)}
+                    />
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-[12.5px] font-bold text-[#141414] mb-1.5">
@@ -501,6 +553,7 @@ export default function BookingModal({
                       <input
                         type="text"
                         required
+                        maxLength={120}
                         placeholder="e.g. Arindam Chatterjee"
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
@@ -513,6 +566,7 @@ export default function BookingModal({
                       </label>
                       <input
                         type="text"
+                        maxLength={100}
                         placeholder="Kolkata / Delhi / Mumbai"
                         value={city}
                         onChange={(e) => setCity(e.target.value)}
@@ -529,6 +583,7 @@ export default function BookingModal({
                       <input
                         type="tel"
                         required
+                        maxLength={25}
                         placeholder="98300 12345"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
@@ -541,6 +596,7 @@ export default function BookingModal({
                       </label>
                       <input
                         type="email"
+                        maxLength={254}
                         placeholder="you@example.com"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
@@ -555,6 +611,7 @@ export default function BookingModal({
                     </label>
                     <textarea
                       rows={3}
+                      maxLength={1500}
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
                       placeholder="Let us know anything that helps make your trip effortless..."
@@ -571,6 +628,7 @@ export default function BookingModal({
                     <div className="flex gap-2">
                       <input
                         type="text"
+                        maxLength={32}
                         value={couponInput}
                         onChange={(e) => setCouponInput(e.target.value)}
                         placeholder="Enter PAHAR10"
